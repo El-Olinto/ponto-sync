@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="PontoSync — Espelho de ponto eletrônico, previsão de saída e controle preciso de Banco de Horas." />
+  <title>PontoSync — Espelho &amp; Banco de Horas</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0%25' y1='0%25' x2='100%25' y2='100%25'%3E%3Cstop offset='0%25' stop-color='%2310b981'/%3E%3Cstop offset='100%25' stop-color='%236366f1'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='%230b0f19'/%3E%3Ccircle cx='32' cy='32' r='20' fill='none' stroke='url(%23g)' stroke-width='4.5' stroke-dasharray='96 22' stroke-linecap='round'/%3E%3Cpath d='M32 20v13l8.5 5' fill='none' stroke='%23f8fafc' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='49' cy='18' r='4' fill='%2310b981'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="src/css/styles.css" />
+</head>
+<body>
+  <header class="app-header">
+    <div class="container header-inner">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">
+          <svg viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <rect width="36" height="36" rx="10" fill="url(#brandGrad)" fill-opacity="0.16" stroke="url(#brandGrad)" stroke-width="1.5"/>
+            <circle cx="18" cy="18" r="9.5" stroke="url(#brandGrad)" stroke-width="2.2" stroke-dasharray="46 12" stroke-linecap="round"/>
+            <path d="M18 12.5V18.5L22 21" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+            <circle cx="26.5" cy="10.5" r="2.2" fill="#10b981"/>
+            <defs>
+              <linearGradient id="brandGrad" x1="0" y1="0" x2="36" y2="36" gradientUnits="userSpaceOnUse">
+                <stop stop-color="#10b981"/>
+                <stop offset="1" stop-color="#6366f1"/>
+              </linearGradient>
+            </defs>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1 class="brand-title">PontoSync</h1>
+          <p class="brand-subtitle">Sincronize suas batidas da empresa</p>
+        </div>
+      </div>
+
+      <nav class="header-actions" aria-label="Ações principais">
+        <button type="button" class="btn btn-ghost btn-sm" id="btn-load-demo" title="Carregar dados de exemplo (últimos 10 dias)">
+          <svg class="icon" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M10.75 2.75a.75.75 0 00-1.5 0v8.614L6.295 8.235a.75.75 0 10-1.09 1.03l4.25 4.5a.75.75 0 001.09 0l4.25-4.5a.75.75 0 00-1.09-1.03l-2.955 3.129V2.75z"/><path d="M3.5 12.75a.75.75 0 00-1.5 0v2.5A2.75 2.75 0 004.75 18h10.5A2.75 2.75 0 0018 15.25v-2.5a.75.75 0 00-1.5 0v2.5c0 .69-.56 1.25-1.25 1.25H4.75c-.69 0-1.25-.56-1.25-1.25v-2.5z"/></svg>
+          <span>Carregar Exemplo</span>
+        </button>
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-open-paste" title="Colar múltiplas batidas rapidamente">
+          <svg class="icon" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M6.5 2A1.5 1.5 0 005 3.5v1A1.5 1.5 0 006.5 6h7A1.5 1.5 0 0015 4.5v-1A1.5 1.5 0 0013.5 2h-7z"/><path d="M3 5.5A1.5 1.5 0 014.5 4h.25v.5A2.5 2.5 0 007.25 7h5.5a2.5 2.5 0 002.5-2.5V4h.25A1.5 1.5 0 0117 5.5v11A1.5 1.5 0 0115.5 18h-11A1.5 1.5 0 013 16.5v-11z"/></svg>
+          <span>Colar Batidas</span>
+        </button>
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-export-csv" title="Exportar espelho em CSV para Excel">
+          <svg class="icon" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M4.5 2A1.5 1.5 0 003 3.5v13A1.5 1.5 0 004.5 18h11a1.5 1.5 0 001.5-1.5V7.621a1.5 1.5 0 00-.44-1.06l-4.12-4.122A1.5 1.5 0 0011.378 2H4.5zm4.75 6.75a.75.75 0 011.5 0v3.59l1.22-1.22a.75.75 0 111.06 1.06l-2.5 2.5a.75.75 0 01-1.06 0l-2.5-2.5a.75.75 0 111.06-1.06l1.22 1.22V8.75z" clip-rule="evenodd"/></svg>
+          <span>Exportar CSV</span>
+        </button>
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-open-settings" title="Configurações e Backup">
+          <svg class="icon" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M7.84 1.804A1 1 0 018.82 1h2.36a1 1 0 01.98.804l.331 1.652a6.993 6.993 0 011.929 1.115l1.598-.54a1 1 0 011.186.447l1.18 2.044a1 1 0 01-.205 1.251l-1.267 1.113a7.047 7.047 0 010 2.228l1.267 1.113a1 1 0 01.206 1.25l-1.18 2.045a1 1 0 01-1.187.447l-1.598-.54a6.993 6.993 0 01-1.929 1.115l-.33 1.652a1 1 0 01-.98.804H8.82a1 1 0 01-.98-.804l-.331-1.652a6.993 6.993 0 01-1.929-1.115l-1.598.54a1 1 0 01-1.186-.447l-1.18-2.044a1 1 0 01.205-1.251l1.267-1.114a7.05 7.05 0 010-2.227L1.821 7.773a1 1 0 01-.206-1.25l1.18-2.045a1 1 0 011.187-.447l1.598.54A6.993 6.993 0 017.51 3.456l.33-1.652zM10 13a3 3 0 100-6 3 3 0 000 6z" clip-rule="evenodd"/></svg>
+          <span>Configurações</span>
+        </button>
+        <button type="button" class="btn btn-icon" id="btn-theme-toggle" aria-label="Alternar tema claro/escuro" title="Alternar tema claro/escuro">
+          <svg class="icon icon-sun" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M10 2a.75.75 0 01.75.75v1.5a.75.75 0 01-1.5 0v-1.5A.75.75 0 0110 2zM10 15a.75.75 0 01.75.75v1.5a.75.75 0 01-1.5 0v-1.5A.75.75 0 0110 15zM10 7a3 3 0 100 6 3 3 0 000-6zM15.657 5.404a.75.75 0 10-1.06-1.06l-1.061 1.06a.75.75 0 001.06 1.06l1.06-1.06zM6.464 14.596a.75.75 0 10-1.06-1.06l-1.06 1.06a.75.75 0 001.06 1.06l1.06-1.06zM18 10a.75.75 0 01-.75.75h-1.5a.75.75 0 010-1.5h1.5A.75.75 0 0118 10zM5 10a.75.75 0 01-.75.75h-1.5a.75.75 0 010-1.5h1.5A.75.75 0 015 10zM14.596 15.657a.75.75 0 001.06-1.06l-1.06-1.061a.75.75 0 10-1.06 1.06l1.06 1.06zM5.404 6.464a.75.75 0 001.06-1.06l-1.06-1.06a.75.75 0 10-1.061 1.06l1.06 1.06z"/></svg>
+          <svg class="icon icon-moon" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M7.455 2.004a.75.75 0 01.26.77 7 7 0 009.958 7.967.75.75 0 011.067.853A8.5 8.5 0 116.647 1.921a.75.75 0 01.808.083z" clip-rule="evenodd"/></svg>
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container main-content">
+    <!-- KPI Row -->
+    <section class="kpi-grid" aria-label="Indicadores principais">
+      <article class="card kpi-card">
+        <div class="kpi-header">
+          <span class="kpi-label">Saldo Banco de Horas</span>
+          <span class="kpi-badge" id="kpi-total-badge">Acumulado</span>
+        </div>
+        <div class="kpi-value mono" id="kpi-total-balance">00:00</div>
+        <div class="kpi-sub" id="kpi-total-sub">Total geral acumulado</div>
+      </article>
+
+      <article class="card kpi-card">
+        <div class="kpi-header">
+          <span class="kpi-label">Horas Hoje</span>
+          <span class="kpi-badge mono" id="kpi-today-pct">0%</span>
+        </div>
+        <div class="kpi-value mono" id="kpi-today-worked">00h 00m</div>
+        <div class="progress-track" aria-hidden="true">
+          <div class="progress-fill" id="kpi-today-progress" style="width: 0%"></div>
+        </div>
+        <div class="kpi-sub" id="kpi-today-target">Meta: 08h 00m</div>
+      </article>
+
+      <article class="card kpi-card">
+        <div class="kpi-header">
+          <span class="kpi-label">Saldo da Semana</span>
+          <span class="kpi-badge">Seg–Dom</span>
+        </div>
+        <div class="kpi-value mono" id="kpi-week-balance">00:00</div>
+        <div class="kpi-sub" id="kpi-week-worked">Trabalhado: 00h 00m</div>
+      </article>
+
+      <article class="card kpi-card">
+        <div class="kpi-header">
+          <span class="kpi-label">Média Diária (Mês)</span>
+          <span class="kpi-badge" id="kpi-month-days">0 dias</span>
+        </div>
+        <div class="kpi-value mono" id="kpi-avg-daily">00h 00m</div>
+        <div class="kpi-sub" id="kpi-month-balance">Saldo do mês: 00:00</div>
+      </article>
+    </section>
+
+    <!-- Hero Card: Hoje -->
+    <section class="card hero-card" aria-label="Sincronizar ponto de hoje">
+      <div class="hero-top">
+        <div class="hero-clock-block">
+          <div class="hero-eyebrow">
+            <span class="live-dot" aria-hidden="true"></span>
+            <span>Sincronizar Ponto de Hoje</span>
+          </div>
+          <div class="hero-clock mono" id="live-clock">00:00:00</div>
+          <div class="hero-date" id="live-date">--</div>
+        </div>
+
+        <div class="hero-status-area">
+          <span class="status-pill" id="today-status-badge">Fora do expediente</span>
+          <div class="forecast-box" id="today-forecast-box">
+            <div class="forecast-title" id="forecast-primary">Meta de hoje: 08:00</div>
+            <div class="forecast-sub" id="forecast-secondary">Registre sua Entrada para iniciar o expediente</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="hero-punches-section">
+        <div class="section-mini-header">
+          <span class="section-mini-title">Batidas de Hoje</span>
+          <div class="lunch-pill mono hidden" id="today-lunch-pill">Almoço: 00h 00m</div>
+        </div>
+        <div class="punch-chips-list" id="today-punch-chips">
+          <p class="empty-inline">Nenhuma batida registrada hoje.</p>
+        </div>
+      </div>
+
+      <div class="hero-actions-bar">
+        <form class="quick-punch-form" id="quick-punch-form" novalidate>
+          <label for="quick-punch-time" class="sr-only">Horário da batida</label>
+          <input
+            type="time"
+            id="quick-punch-time"
+            class="input-time mono"
+            required
+          />
+          <button type="submit" class="btn btn-primary" id="btn-register-punch">
+            <svg class="icon" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm.75-11.25a.75.75 0 00-1.5 0v2.5h-2.5a.75.75 0 000 1.5h2.5v2.5a.75.75 0 001.5 0v-2.5h2.5a.75.75 0 000-1.5h-2.5v-2.5z" clip-rule="evenodd"/></svg>
+            <span id="btn-register-label">Registrar Entrada</span>
+          </button>
+        </form>
+
+        <div class="hero-secondary-actions">
+          <button type="button" class="btn btn-secondary" id="btn-hero-paste">
+            <svg class="icon" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M6.5 2A1.5 1.5 0 005 3.5v1A1.5 1.5 0 006.5 6h7A1.5 1.5 0 0015 4.5v-1A1.5 1.5 0 0013.5 2h-7z"/><path d="M3 5.5A1.5 1.5 0 014.5 4h.25v.5A2.5 2.5 0 007.25 7h5.5a2.5 2.5 0 002.5-2.5V4h.25A1.5 1.5 0 0117 5.5v11A1.5 1.5 0 0115.5 18h-11A1.5 1.5 0 013 16.5v-11z"/></svg>
+            <span>Colar Batidas</span>
+          </button>
+          <button type="button" class="btn btn-ghost" id="btn-hero-edit-today">
+            <svg class="icon" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M5.433 13.917l1.262-3.155A4 4 0 017.58 9.42l6.92-6.918a2.121 2.121 0 013 3l-6.92 6.918c-.383.383-.84.685-1.343.886l-3.154 1.262a.5.5 0 01-.65-.65z"/><path d="M3.5 5.75c0-.69.56-1.25 1.25-1.25H10A.75.75 0 0010 3H4.75A2.75 2.75 0 002 5.75v9.5A2.75 2.75 0 004.75 18h9.5A2.75 2.75 0 0017 15.25V10a.75.75 0 00-1.5 0v5.25c0 .69-.56 1.25-1.25 1.25h-9.5c-.69 0-1.25-.56-1.25-1.25v-9.5z"/></svg>
+            <span>Editar Hoje</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Espelho Mensal -->
+    <section class="card history-card" aria-label="Espelho mensal e histórico de pontos">
+      <div class="history-toolbar">
+        <div class="month-nav">
+          <button type="button" class="btn btn-icon btn-sm" id="btn-prev-month" aria-label="Mês anterior">
+            <svg class="icon" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M12.79 5.23a.75.75 0 01-.02 1.06L8.832 10l3.938 3.71a.75.75 0 11-1.04 1.08l-4.5-4.25a.75.75 0 010-1.08l4.5-4.25a.75.75 0 011.06.02z" clip-rule="evenodd"/></svg>
+          </button>
+          <h2 class="month-title" id="month-title">Dezembro 2026</h2>
+          <button type="button" class="btn btn-icon btn-sm" id="btn-next-month" aria-label="Próximo mês">
+            <svg class="icon" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M7.21 14.77a.75.75 0 01.02-1.06L11.168 10 7.23 6.29a.75.75 0 111.04-1.08l4.5 4.25a.75.75 0 010 1.08l-4.5 4.25a.75.75 0 01-1.06-.02z" clip-rule="evenodd"/></svg>
+          </button>
+          <button type="button" class="btn btn-ghost btn-xs hidden" id="btn-current-month">Ir para Hoje</button>
+        </div>
+
+        <div class="history-controls">
+          <div class="filter-pills" role="group" aria-label="Filtrar dias">
+            <button type="button" class="filter-pill active" data-filter="all">Todos</button>
+            <button type="button" class="filter-pill" data-filter="worked">Trabalhados</button>
+            <button type="button" class="filter-pill" data-filter="pending">Com Pendência</button>
+            <button type="button" class="filter-pill" data-filter="diff">Extras / Déficit</button>
+          </div>
+
+          <button type="button" class="btn btn-primary btn-sm" id="btn-add-day">
+            <svg class="icon" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M10.75 4.75a.75.75 0 00-1.5 0v4.5h-4.5a.75.75 0 000 1.5h4.5v4.5a.75.75 0 001.5 0v-4.5h4.5a.75.75 0 000-1.5h-4.5v-4.5z"/></svg>
+            <span>Adicionar / Editar Dia</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="table-wrapper">
+        <table class="espelho-table">
+          <thead>
+            <tr>
+              <th>Data</th>
+              <th>Status</th>
+              <th>Batidas &amp; Jornada</th>
+              <th class="num-col">Trabalhado</th>
+              <th class="num-col">Meta</th>
+              <th class="num-col">Saldo</th>
+              <th>Observação</th>
+              <th class="action-col"><span class="sr-only">Editar</span></th>
+            </tr>
+          </thead>
+          <tbody id="espelho-tbody"></tbody>
+        </table>
+      </div>
+      <div class="empty-state hidden" id="espelho-empty">
+        <p>Nenhum registro encontrado para este filtro.</p>
+      </div>
+    </section>
+  </main>
+
+  <!-- Modal 1: Editar Dia -->
+  <div class="modal-backdrop hidden" id="modal-edit-day" role="dialog" aria-modal="true" aria-labelledby="modal-edit-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 class="modal-title" id="modal-edit-title">Editar Dia</h3>
+        <button type="button" class="btn btn-icon btn-sm modal-close" data-close-modal="modal-edit-day" aria-label="Fechar modal">&times;</button>
+      </div>
+      <form id="form-edit-day" class="modal-body" novalidate>
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="edit-day-date">Data</label>
+            <input type="date" id="edit-day-date" class="input" required />
+          </div>
+          <div class="form-group">
+            <label for="edit-day-status">Status do Dia</label>
+            <select id="edit-day-status" class="input">
+              <option value="normal">Normal</option>
+              <option value="folga">Folga</option>
+              <option value="feriado">Feriado</option>
+              <option value="atestado">Atestado</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <div class="label-row">
+            <label>Batidas</label>
+            <span class="hint-text" id="edit-day-preview-summary">Trabalhado: 00:00 · Saldo: 00:00</span>
+          </div>
+          <div class="edit-punches-list" id="edit-punches-list"></div>
+
+          <div class="add-punch-inline">
+            <input type="time" id="edit-add-punch-input" class="input input-time mono" />
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-edit-add-punch">+ Adicionar Batida</button>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="edit-day-paste-quick">Ou cole várias batidas de uma vez</label>
+          <div class="add-punch-inline">
+            <input type="text" id="edit-day-paste-quick" class="input mono" placeholder="Ex: 08:02 12:05 13:07 17:58" />
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-edit-apply-paste">Aplicar</button>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="edit-day-note">Observação</label>
+          <input type="text" id="edit-day-note" class="input" placeholder="Ex: Entrega de sprint, consulta médica..." maxlength="140" />
+        </div>
+
+        <div class="modal-footer modal-footer-split">
+          <button type="button" class="btn btn-danger-ghost btn-sm" id="btn-edit-clear-day">Limpar Dia</button>
+          <div class="modal-footer-right">
+            <button type="button" class="btn btn-ghost" data-close-modal="modal-edit-day">Cancelar</button>
+            <button type="submit" class="btn btn-primary">Salvar Dia</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal 2: Colar Batidas -->
+  <div class="modal-backdrop hidden" id="modal-paste" role="dialog" aria-modal="true" aria-labelledby="modal-paste-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 class="modal-title" id="modal-paste-title">Colar Batidas (Sincronização Rápida)</h3>
+        <button type="button" class="btn btn-icon btn-sm modal-close" data-close-modal="modal-paste" aria-label="Fechar modal">&times;</button>
+      </div>
+      <form id="form-paste" class="modal-body" novalidate>
+        <div class="form-group">
+          <label for="paste-date">Data de destino</label>
+          <input type="date" id="paste-date" class="input" required />
+        </div>
+
+        <div class="form-group">
+          <label for="paste-textarea">Cole os horários do seu sistema de ponto</label>
+          <textarea
+            id="paste-textarea"
+            class="input textarea mono"
+            rows="4"
+            placeholder="Ex: 08:02 12:05 13:07 17:58&#10;Aceita qualquer separador (espaço, vírgula, quebra de linha ou texto copiado)."
+          ></textarea>
+        </div>
+
+        <label class="checkbox-row">
+          <input type="checkbox" id="paste-replace" checked />
+          <span>Substituir batidas já existentes neste dia</span>
+        </label>
+
+        <div class="paste-preview-box">
+          <div class="paste-preview-header">
+            <span>Pré-visualização</span>
+            <span class="mono" id="paste-preview-stats">Trabalhado: 00:00 · Saldo: 00:00</span>
+          </div>
+          <div class="punch-chips-list" id="paste-preview-chips">
+            <span class="empty-inline">Digite ou cole horários HH:MM acima.</span>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" data-close-modal="modal-paste">Cancelar</button>
+          <button type="submit" class="btn btn-primary" id="btn-confirm-paste">Sincronizar Batidas</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal 3: Configurações & Backup -->
+  <div class="modal-backdrop hidden" id="modal-settings" role="dialog" aria-modal="true" aria-labelledby="modal-settings-title">
+    <div class="modal-card modal-card-lg">
+      <div class="modal-header">
+        <h3 class="modal-title" id="modal-settings-title">Configurações &amp; Backup</h3>
+        <button type="button" class="btn btn-icon btn-sm modal-close" data-close-modal="modal-settings" aria-label="Fechar modal">&times;</button>
+      </div>
+      <form id="form-settings" class="modal-body" novalidate>
+        <div class="settings-section">
+          <h4 class="settings-heading">Carga Horária Padrão</h4>
+          <div class="preset-row">
+            <button type="button" class="btn btn-secondary btn-xs preset-btn" data-preset="08:00">08:00 (40h/sem)</button>
+            <button type="button" class="btn btn-secondary btn-xs preset-btn" data-preset="08:48">08:48 (44h/sem)</button>
+            <button type="button" class="btn btn-secondary btn-xs preset-btn" data-preset="06:00">06:00 (30h/sem)</button>
+          </div>
+          <div class="form-row-2">
+            <div class="form-group">
+              <label for="set-daily-target">Meta Diária Padrão (HH:MM)</label>
+              <input type="text" id="set-daily-target" class="input mono" placeholder="08:00" maxlength="5" required />
+            </div>
+            <div class="form-group">
+              <label for="set-lunch-target">Meta de Almoço (minutos)</label>
+              <input type="number" id="set-lunch-target" class="input mono" min="0" max="240" step="5" required />
+            </div>
+          </div>
+        </div>
+
+        <div class="settings-section">
+          <h4 class="settings-heading">Metas por Dia da Semana (HH:MM)</h4>
+          <div class="weekday-grid">
+            <div class="weekday-cell">
+              <label for="wd-1">Seg</label>
+              <input type="text" id="wd-1" class="input mono wd-input" data-day="1" maxlength="5" />
+            </div>
+            <div class="weekday-cell">
+              <label for="wd-2">Ter</label>
+              <input type="text" id="wd-2" class="input mono wd-input" data-day="2" maxlength="5" />
+            </div>
+            <div class="weekday-cell">
+              <label for="wd-3">Qua</label>
+              <input type="text" id="wd-3" class="input mono wd-input" data-day="3" maxlength="5" />
+            </div>
+            <div class="weekday-cell">
+              <label for="wd-4">Qui</label>
+              <input type="text" id="wd-4" class="input mono wd-input" data-day="4" maxlength="5" />
+            </div>
+            <div class="weekday-cell">
+              <label for="wd-5">Sex</label>
+              <input type="text" id="wd-5" class="input mono wd-input" data-day="5" maxlength="5" />
+            </div>
+            <div class="weekday-cell">
+              <label for="wd-6">Sáb</label>
+              <input type="text" id="wd-6" class="input mono wd-input" data-day="6" maxlength="5" />
+            </div>
+            <div class="weekday-cell">
+              <label for="wd-0">Dom</label>
+              <input type="text" id="wd-0" class="input mono wd-input" data-day="0" maxlength="5" />
+            </div>
+          </div>
+        </div>
+
+        <div class="settings-section">
+          <h4 class="settings-heading">Regras &amp; Saldo Inicial</h4>
+          <div class="form-row-2">
+            <div class="form-group">
+              <label class="checkbox-row">
+                <input type="checkbox" id="set-clt-enabled" />
+                <span>Tolerância CLT (Art. 58 §1º)</span>
+              </label>
+              <div class="inline-unit">
+                <input type="number" id="set-clt-minutes" class="input mono" min="0" max="30" step="1" />
+                <span class="hint-text">min/dia (ex: 10)</span>
+              </div>
+            </div>
+            <div class="form-group">
+              <label for="set-initial-balance">Saldo Inicial do Banco (+HH:MM ou -HH:MM)</label>
+              <input type="text" id="set-initial-balance" class="input mono" placeholder="+00:00" maxlength="7" />
+              <span class="hint-text">Traga seu saldo anterior da empresa (ex: +04:30 ou -01:15)</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="settings-section">
+          <h4 class="settings-heading">Backup &amp; Dados Locais</h4>
+          <div class="backup-actions">
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-export-json">Exportar Backup JSON</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-import-json">Importar Backup JSON</button>
+            <input type="file" id="input-import-json" accept="application/json,.json" class="sr-only" />
+            <button type="button" class="btn btn-danger-ghost btn-sm" id="btn-clear-all">Limpar Todos os Dados</button>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" data-close-modal="modal-settings">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Salvar Configurações</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="true"></div>
+
+  <script type="module" src="src/js/app.js"></script>
+</body>
+</html>

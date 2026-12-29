@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PontoSync — Suíte de Testes</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0f172a;
+      --surface: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --pass: #22c55e;
+      --pass-bg: rgba(34, 197, 94, 0.12);
+      --fail: #ef4444;
+      --fail-bg: rgba(239, 68, 68, 0.14);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      padding: 2rem 1rem;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+
+    main {
+      max-width: 860px;
+      margin: 0 auto;
+    }
+
+    h1 {
+      margin: 0 0 0.25rem;
+      font-size: 1.5rem;
+    }
+
+    .subtitle {
+      margin: 0 0 1.5rem;
+      color: var(--muted);
+      font-size: 0.95rem;
+    }
+
+    .banner {
+      padding: 1rem 1.25rem;
+      border-radius: 0.75rem;
+      border: 1px solid var(--border);
+      font-weight: 700;
+      font-size: 1.05rem;
+      margin-bottom: 1.5rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 1rem;
+    }
+
+    .banner.pass {
+      background: var(--pass-bg);
+      border-color: var(--pass);
+      color: var(--pass);
+    }
+
+    .banner.fail {
+      background: var(--fail-bg);
+      border-color: var(--fail);
+      color: var(--fail);
+    }
+
+    ul.results {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: grid;
+      gap: 0.65rem;
+    }
+
+    .test-item {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 0.6rem;
+      padding: 0.75rem 1rem;
+    }
+
+    .test-item.ok {
+      border-left: 4px solid var(--pass);
+    }
+
+    .test-item.fail {
+      border-left: 4px solid var(--fail);
+    }
+
+    .test-header {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+    }
+
+    .badge {
+      font-size: 0.75rem;
+      font-weight: 700;
+      padding: 0.15rem 0.5rem;
+      border-radius: 999px;
+      flex-shrink: 0;
+    }
+
+    .badge.ok {
+      background: var(--pass-bg);
+      color: var(--pass);
+    }
+
+    .badge.fail {
+      background: var(--fail-bg);
+      color: var(--fail);
+    }
+
+    .test-name {
+      font-weight: 500;
+    }
+
+    .test-error {
+      margin: 0.5rem 0 0;
+      padding: 0.5rem 0.75rem;
+      background: rgba(0, 0, 0, 0.25);
+      border-radius: 0.4rem;
+      color: #fca5a5;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.85rem;
+      white-space: pre-wrap;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>PontoSync — Testes Automatizados</h1>
+    <p class="subtitle">Execução zero-dependência em ES Modules para <code>timeMath.js</code> e <code>storage.js</code>.</p>
+
+    <div id="summary-banner" class="banner" role="status" aria-live="polite">
+      Executando testes...
+    </div>
+
+    <ul id="test-results" class="results"></ul>
+  </main>
+
+  <script type="module">
+    import { runAllTests } from "./timeMath.test.js";
+
+    const bannerEl = document.getElementById("summary-banner");
+    const listEl = document.getElementById("test-results");
+
+    try {
+      const summary = runAllTests();
+      const { passed, failed, results } = summary;
+      window.__TEST_RESULTS__ = results;
+
+      const allPassed = failed === 0;
+      bannerEl.className = `banner ${allPassed ? "pass" : "fail"}`;
+      bannerEl.innerHTML = "";
+
+      const statusSpan = document.createElement("span");
+      statusSpan.textContent = allPassed ? "ALL_TESTS_PASSED" : "TESTS_FAILED";
+
+      const countSpan = document.createElement("span");
+      countSpan.textContent = `${passed} aprovados / ${failed} falhas (total: ${passed + failed})`;
+
+      bannerEl.append(statusSpan, countSpan);
+
+      for (const item of results) {
+        const li = document.createElement("li");
+        li.className = `test-item ${item.ok ? "ok" : "fail"}`;
+
+        const header = document.createElement("div");
+        header.className = "test-header";
+
+        const badge = document.createElement("span");
+        badge.className = `badge ${item.ok ? "ok" : "fail"}`;
+        badge.textContent = item.ok ? "PASS" : "FAIL";
+
+        const name = document.createElement("span");
+        name.className = "test-name";
+        name.textContent = item.name;
+
+        header.append(badge, name);
+        li.appendChild(header);
+
+        if (!item.ok && item.error) {
+          const errPre = document.createElement("pre");
+          errPre.className = "test-error";
+          errPre.textContent = item.error;
+          li.appendChild(errPre);
+        }
+
+        listEl.appendChild(li);
+      }
+    } catch (err) {
+      window.__TEST_RESULTS__ = { error: err.message };
+      bannerEl.className = "banner fail";
+      bannerEl.textContent = `TESTS_FAILED: ${err.message}`;
+    }
+  </script>
+</body>
+</html>
