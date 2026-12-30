@@ -52,6 +52,9 @@
           <svg class="icon" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M7.84 1.804A1 1 0 018.82 1h2.36a1 1 0 01.98.804l.331 1.652a6.993 6.993 0 011.929 1.115l1.598-.54a1 1 0 011.186.447l1.18 2.044a1 1 0 01-.205 1.251l-1.267 1.113a7.047 7.047 0 010 2.228l1.267 1.113a1 1 0 01.206 1.25l-1.18 2.045a1 1 0 01-1.187.447l-1.598-.54a6.993 6.993 0 01-1.929 1.115l-.33 1.652a1 1 0 01-.98.804H8.82a1 1 0 01-.98-.804l-.331-1.652a6.993 6.993 0 01-1.929-1.115l-1.598.54a1 1 0 01-1.186-.447l-1.18-2.044a1 1 0 01.205-1.251l1.267-1.114a7.05 7.05 0 010-2.227L1.821 7.773a1 1 0 01-.206-1.25l1.18-2.045a1 1 0 011.187-.447l1.598.54A6.993 6.993 0 017.51 3.456l.33-1.652zM10 13a3 3 0 100-6 3 3 0 000 6z" clip-rule="evenodd"/></svg>
           <span>Configurações</span>
         </button>
+        <button type="button" class="btn btn-icon btn-help" id="btn-open-legal" aria-label="Resumo Legal Rápido" title="Resumo Legal Rápido (CLT)">
+          <span aria-hidden="true">?</span>
+        </button>
         <button type="button" class="btn btn-icon" id="btn-theme-toggle" aria-label="Alternar tema claro/escuro" title="Alternar tema claro/escuro">
           <svg class="icon icon-sun" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M10 2a.75.75 0 01.75.75v1.5a.75.75 0 01-1.5 0v-1.5A.75.75 0 0110 2zM10 15a.75.75 0 01.75.75v1.5a.75.75 0 01-1.5 0v-1.5A.75.75 0 0110 15zM10 7a3 3 0 100 6 3 3 0 000-6zM15.657 5.404a.75.75 0 10-1.06-1.06l-1.061 1.06a.75.75 0 001.06 1.06l1.06-1.06zM6.464 14.596a.75.75 0 10-1.06-1.06l-1.06 1.06a.75.75 0 001.06 1.06l1.06-1.06zM18 10a.75.75 0 01-.75.75h-1.5a.75.75 0 010-1.5h1.5A.75.75 0 0118 10zM5 10a.75.75 0 01-.75.75h-1.5a.75.75 0 010-1.5h1.5A.75.75 0 015 10zM14.596 15.657a.75.75 0 001.06-1.06l-1.06-1.061a.75.75 0 10-1.06 1.06l1.06 1.06zM5.404 6.464a.75.75 0 001.06-1.06l-1.06-1.06a.75.75 0 10-1.061 1.06l1.06 1.06z"/></svg>
           <svg class="icon icon-moon" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M7.455 2.004a.75.75 0 01.26.77 7 7 0 009.958 7.967.75.75 0 011.067.853A8.5 8.5 0 116.647 1.921a.75.75 0 01.808.083z" clip-rule="evenodd"/></svg>
@@ -65,7 +68,7 @@
     <section class="kpi-grid" aria-label="Indicadores principais">
       <article class="card kpi-card">
         <div class="kpi-header">
-          <span class="kpi-label">Saldo Banco de Horas</span>
+          <span class="kpi-label" id="kpi-total-label">Saldo Banco de Horas</span>
           <span class="kpi-badge" id="kpi-total-badge">Acumulado</span>
         </div>
         <div class="kpi-value mono" id="kpi-total-balance">00:00</div>
@@ -103,6 +106,40 @@
       </article>
     </section>
 
+    <!-- Apprentice Weekly Progress Card -->
+    <section class="card weekly-progress-card hidden" id="apprentice-weekly-card" aria-label="Meta Semanal Jovem Aprendiz">
+      <div class="weekly-card-top">
+        <div class="weekly-card-info">
+          <div class="weekly-card-title-row">
+            <h2 class="weekly-card-title">Meta Semanal — Jovem Aprendiz</h2>
+            <span class="week-key-badge mono" id="weekly-iso-label">Semana</span>
+            <span class="meta-done-badge hidden" id="weekly-completed-badge">META SEMANAL CONCLUÍDA</span>
+          </div>
+          <p class="weekly-progress-text" id="weekly-progress-text">00h 00m / 16h 00m cumpridas na semana</p>
+        </div>
+        <div class="weekly-preset-group" role="group" aria-label="Modelo da semana">
+          <button type="button" class="preset-btn" data-week-preset="letivo">Período Letivo (4×4h)</button>
+          <button type="button" class="preset-btn" data-week-preset="ferias">Férias Escolares (2×8h Ter/Qua)</button>
+          <button type="button" class="preset-btn" data-week-preset="personalizado">Personalizado</button>
+        </div>
+      </div>
+      <div class="progress-track weekly-progress-track" aria-hidden="true">
+        <div class="progress-fill" id="weekly-progress-fill" style="width: 0%"></div>
+      </div>
+      <div class="weekly-custom-editor hidden" id="weekly-custom-editor">
+        <div class="weekly-custom-grid">
+          <div class="weekday-cell"><label for="wk-wd-1">Seg</label><input type="text" id="wk-wd-1" class="input mono wk-wd-input" data-day="1" maxlength="5" /></div>
+          <div class="weekday-cell"><label for="wk-wd-2">Ter</label><input type="text" id="wk-wd-2" class="input mono wk-wd-input" data-day="2" maxlength="5" /></div>
+          <div class="weekday-cell"><label for="wk-wd-3">Qua</label><input type="text" id="wk-wd-3" class="input mono wk-wd-input" data-day="3" maxlength="5" /></div>
+          <div class="weekday-cell"><label for="wk-wd-4">Qui</label><input type="text" id="wk-wd-4" class="input mono wk-wd-input" data-day="4" maxlength="5" /></div>
+          <div class="weekday-cell"><label for="wk-wd-5">Sex</label><input type="text" id="wk-wd-5" class="input mono wk-wd-input" data-day="5" maxlength="5" /></div>
+          <div class="weekday-cell"><label for="wk-wd-6">Sáb</label><input type="text" id="wk-wd-6" class="input mono wk-wd-input" data-day="6" maxlength="5" /></div>
+          <div class="weekday-cell"><label for="wk-wd-0">Dom</label><input type="text" id="wk-wd-0" class="input mono wk-wd-input" data-day="0" maxlength="5" /></div>
+        </div>
+        <button type="button" class="btn btn-primary btn-sm" id="btn-save-week-custom">Salvar Semana</button>
+      </div>
+    </section>
+
     <!-- Hero Card: Hoje -->
     <section class="card hero-card" aria-label="Sincronizar ponto de hoje">
       <div class="hero-top">
@@ -116,10 +153,14 @@
         </div>
 
         <div class="hero-status-area">
-          <span class="status-pill" id="today-status-badge">Fora do expediente</span>
+          <div class="status-badges-row">
+            <span class="status-pill" id="today-status-badge">Fora do expediente</span>
+            <span class="clt-badge hidden" id="today-clt-badge">🟢 OK (CLT)</span>
+          </div>
           <div class="forecast-box" id="today-forecast-box">
             <div class="forecast-title" id="forecast-primary">Meta de hoje: 08:00</div>
             <div class="forecast-sub" id="forecast-secondary">Registre sua Entrada para iniciar o expediente</div>
+            <ul class="clt-reasons hidden" id="today-clt-reasons"></ul>
           </div>
         </div>
       </div>
@@ -264,6 +305,23 @@
           <input type="text" id="edit-day-note" class="input" placeholder="Ex: Entrega de sprint, consulta médica..." maxlength="140" />
         </div>
 
+        <div class="form-row-2 apprentice-only-field hidden" id="edit-apprentice-fields">
+          <div class="form-group">
+            <label for="edit-day-type">Tipo de Dia (Aprendiz)</label>
+            <select id="edit-day-type" class="input">
+              <option value="pratica">Prática</option>
+              <option value="teoria">Teoria</option>
+              <option value="teoria_pratica">Teoria + Prática</option>
+            </select>
+          </div>
+          <div class="form-group" style="justify-content: flex-end;">
+            <label class="checkbox-row">
+              <input type="checkbox" id="edit-includes-theory" />
+              <span>Dia inclui horas de aprendizagem teórica?</span>
+            </label>
+          </div>
+        </div>
+
         <div class="modal-footer modal-footer-split">
           <button type="button" class="btn btn-danger-ghost btn-sm" id="btn-edit-clear-day">Limpar Dia</button>
           <div class="modal-footer-right">
@@ -329,6 +387,50 @@
         <button type="button" class="btn btn-icon btn-sm modal-close" data-close-modal="modal-settings" aria-label="Fechar modal">&times;</button>
       </div>
       <form id="form-settings" class="modal-body" novalidate>
+        <div class="settings-section">
+          <h4 class="settings-heading">Regime de Trabalho</h4>
+          <div class="form-group">
+            <label for="set-regime">Selecione o regime</label>
+            <select id="set-regime" class="input">
+              <option value="standard">Padrão (CLT)</option>
+              <option value="apprentice">Jovem Aprendiz (CLT)</option>
+            </select>
+          </div>
+
+          <div class="apprentice-settings-box hidden" id="apprentice-settings-section">
+            <div class="form-row-2">
+              <div class="form-group">
+                <label for="set-weekly-target">Meta Semanal Padrão (HH:MM)</label>
+                <input type="text" id="set-weekly-target" class="input mono" placeholder="16:00" maxlength="5" />
+              </div>
+              <div class="form-group" style="justify-content: center;">
+                <label class="checkbox-row">
+                  <input type="checkbox" id="set-fundamental-complete" checked />
+                  <span>Ensino fundamental concluído</span>
+                </label>
+                <span class="hint-text">Art. 432, §1º: permite até 8h/dia quando computada aprendizagem teórica.</span>
+              </div>
+            </div>
+            <div class="form-row-2">
+              <div class="form-group">
+                <label for="set-vacation-start">Início Férias Escolares</label>
+                <input type="date" id="set-vacation-start" class="input" />
+              </div>
+              <div class="form-group">
+                <label for="set-vacation-end">Fim Férias Escolares</label>
+                <input type="date" id="set-vacation-end" class="input" />
+              </div>
+            </div>
+            <div class="form-group">
+              <label class="checkbox-row">
+                <input type="checkbox" id="set-show-apprentice-total" />
+                <span>Exibir saldo acumulado histórico</span>
+              </label>
+              <span class="hint-text">Nota: a CLT veda banco de horas formal e compensação de jornada para aprendizes.</span>
+            </div>
+          </div>
+        </div>
+
         <div class="settings-section">
           <h4 class="settings-heading">Carga Horária Padrão</h4>
           <div class="preset-row">
@@ -413,6 +515,10 @@
           </div>
         </div>
 
+        <p class="legal-note-inline">
+          Ferramenta informativa para controle pessoal; prevalece sempre o contrato de aprendizagem e o ponto oficial da empresa.
+        </p>
+
         <div class="modal-footer">
           <button type="button" class="btn btn-ghost" data-close-modal="modal-settings">Cancelar</button>
           <button type="submit" class="btn btn-primary">Salvar Configurações</button>
@@ -420,6 +526,59 @@
       </form>
     </div>
   </div>
+
+  <!-- Modal 4: Resumo Legal Rápido -->
+  <div class="modal-backdrop hidden" id="modal-legal" role="dialog" aria-modal="true" aria-labelledby="modal-legal-title">
+    <div class="modal-card modal-card-lg">
+      <div class="modal-header">
+        <h3 class="modal-title" id="modal-legal-title">Resumo Legal Rápido (CLT &amp; Aprendizagem)</h3>
+        <button type="button" class="btn btn-icon btn-sm modal-close" data-close-modal="modal-legal" aria-label="Fechar modal">&times;</button>
+      </div>
+      <div class="modal-body legal-modal-body">
+        <div class="legal-card">
+          <h4 class="legal-card-title">CLT, art. 71 — Intervalos Intrajornada</h4>
+          <ul class="legal-list">
+            <li><strong>Até 4h00 de trabalho:</strong> não é obrigatório intervalo.</li>
+            <li><strong>De 4h01 a 6h00:</strong> intervalo mínimo obrigatório de <strong>15 minutos</strong>.</li>
+            <li><strong>Acima de 6h00:</strong> intervalo mínimo de <strong>1 hora</strong> e máximo de 2 horas.</li>
+          </ul>
+        </div>
+
+        <div class="legal-card">
+          <h4 class="legal-card-title">CLT, art. 432 e § 1º — Jornada do Jovem Aprendiz</h4>
+          <ul class="legal-list">
+            <li><strong>Limite padrão:</strong> máximo de <strong>6 horas diárias</strong>.</li>
+            <li><strong>Exceção (§ 1º):</strong> pode chegar a <strong>8 horas diárias</strong> se o aprendiz já tiver concluído o ensino fundamental e forem computadas horas destinadas à aprendizagem teórica.</li>
+            <li><strong>Vedações:</strong> são <strong>vedadas a prorrogação (hora extra) e a compensação de jornada</strong> (banco de horas formal).</li>
+          </ul>
+        </div>
+
+        <div class="legal-card">
+          <h4 class="legal-card-title">Decreto nº 9.579/2018 (arts. 60–62) &amp; Portaria MTE nº 3.872/2023 (art. 77, § 1º)</h4>
+          <ul class="legal-list">
+            <li>Regulamentam o contrato de aprendizagem, a distribuição entre atividades teóricas e práticas e o cômputo da teoria na jornada.</li>
+            <li>Durante o período de <strong>férias escolares</strong>, a jornada prática pode ser ajustada conforme previsão contratual e calendário da entidade formadora (ex.: 2×8h).</li>
+          </ul>
+        </div>
+
+        <p class="legal-note-inline">
+          Ferramenta informativa para controle pessoal; prevalece sempre o contrato de aprendizagem e o ponto oficial da empresa.
+        </p>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-primary" data-close-modal="modal-legal">Entendi</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <footer class="app-footer">
+    <div class="container">
+      <p class="footer-legal-note">
+        Ferramenta informativa para controle pessoal; prevalece sempre o contrato de aprendizagem e o ponto oficial da empresa.
+      </p>
+    </div>
+  </footer>
 
   <!-- Toast Container -->
   <div id="toast-container" class="toast-container" aria-live="polite" aria-atomic="true"></div>

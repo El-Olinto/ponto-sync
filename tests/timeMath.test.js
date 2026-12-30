@@ -7,13 +7,18 @@ import {
   calculateAggregateStats,
   calculateDayStats,
   formatDuration,
+  getISOWeekDates,
+  getISOWeekKey,
   getMonthDates,
   getNextPunchLabel,
   getWeekdayNamePT,
+  getWeekPresetDefaults,
+  isDateInVacationPeriod,
   minutesToTime,
   parsePunchesFromText,
   parseTimeToMinutes,
-  sortPunches
+  sortPunches,
+  validateApprenticeDayCLT
 } from "../src/js/timeMath.js";
 
 import {
@@ -21,9 +26,11 @@ import {
   DEFAULT_SETTINGS,
   exportToCSV,
   exportToJSON,
+  getWeekConfig,
   importFromJSON,
   loadState,
   removePunch,
+  setWeekConfig,
   updatePunch,
   upsertDay
 } from "../src/js/storage.js";
@@ -416,13 +423,16 @@ const TESTS = [
       const lines = csv.slice(1).split("\r\n");
       assertEqual(
         lines[0],
-        "Data;Dia;Status;Batidas;Trabalhado;Meta;Saldo;Observacao",
+        "Data;Dia;Status;Tipo de Dia;Batidas;Intervalo;Trabalhado;Meta;Saldo;Meta Semanal;Status CLT;Observacao",
         "CSV header"
       );
-      assertEqual(
-        lines[1],
-        '2026-04-06;Seg;normal;08:00 | 12:00 | 13:00 | 17:15;08:15;08:00;+00:15;"Deploy; revisão"',
-        "CSV row with escaped semicolon"
+      assert(
+        lines[1].startsWith("2026-04-06;Seg;normal;pratica;08:00 | 12:00 | 13:00 | 17:15;01:00;08:15;"),
+        "CSV row starts with expected columns"
+      );
+      assert(
+        lines[1].endsWith(';"Deploy; revisão"'),
+        "CSV row ends with escaped semicolon note"
       );
     }
   },
@@ -446,10 +456,14 @@ const TESTS = [
 
         assertEqual(restored.settings.initialBalanceMinutes, 90, "restored initialBalanceMinutes");
         assertDeepEqual(
-          restored.days["2026-04-06"],
-          state.days["2026-04-06"],
-          "restored day record"
+          restored.days["2026-04-06"].punches,
+          state.days["2026-04-06"].punches,
+          "restored punches"
         );
+        assertEqual(restored.days["2026-04-06"].status, "normal", "restored status");
+        assertEqual(restored.days["2026-04-06"].note, "Backup test", "restored note");
+        assertEqual(restored.days["2026-04-06"].dayType, "pratica", "restored dayType");
+        assertEqual(restored.days["2026-04-06"].includesTheory, false, "restored includesTheory");
 
         assertThrows(() => importFromJSON(""), "vazio", "empty JSON rejected");
         assertThrows(() => importFromJSON("{invalid"), "JSON inválido", "malformed JSON rejected");
@@ -460,6 +474,183 @@ const TESTS = [
           else localStorage.setItem("pontosync_v1", backup);
         }
       }
+    }
+  },
+  {
+    name: "getISOWeekKey & getISOWeekDates: 2026-12-29 -> 2026-W53 and 7 Mon-Sun dates",
+    fn: () => {
+      assertEqual(getISOWeekKey("2026-12-29"), "2026-W53", "ISO week key for 2026-12-29");
+      assertEqual(getISOWeekKey("invalid"), "", "invalid date returns empty string");
+
+      const weekDates = getISOWeekDates("2026-12-29");
+      assertEqual(weekDates.length, 7, "7 days in ISO week");
+      assertDeepEqual(
+        weekDates,
+        [
+          "2026-12-28",
+          "2026-12-29",
+          "2026-12-30",
+          "2026-12-31",
+          "2027-01-01",
+          "2027-01-02",
+          "2027-01-03"
+        ],
+        "Mon-Sun dates for 2026-W53"
+      );
+      assertDeepEqual(getISOWeekDates("bad-date"), [], "invalid date returns empty array");
+    }
+  },
+  {
+    name: "getWeekPresetDefaults: letivo (4x4h = 960 min) and ferias (2x8h Tue/Wed = 960 min)",
+    fn: () => {
+      const letivo = getWeekPresetDefaults("letivo", 960);
+      assertEqual(letivo.preset, "letivo", "letivo preset");
+      assertEqual(letivo.weeklyTargetMinutes, 960, "letivo weekly target");
+      assertDeepEqual(
+        letivo.weekdayTargets,
+        { 0: 0, 1: 240, 2: 240, 3: 240, 4: 240, 5: 0, 6: 0 },
+        "letivo 4x4h Mon-Thu"
+      );
+
+      const ferias = getWeekPresetDefaults("ferias", 960);
+      assertEqual(ferias.preset, "ferias", "ferias preset");
+      assertEqual(ferias.weeklyTargetMinutes, 960, "ferias weekly target");
+      assertDeepEqual(
+        ferias.weekdayTargets,
+        { 0: 0, 1: 0, 2: 480, 3: 480, 4: 0, 5: 0, 6: 0 },
+        "ferias 2x8h Tue/Wed"
+      );
+    }
+  },
+  {
+    name: "isDateInVacationPeriod: inside and outside 2026-12-26..2027-01-31",
+    fn: () => {
+      const period = { start: "2026-12-26", end: "2027-01-31" };
+      assertEqual(isDateInVacationPeriod("2026-12-26", period), true, "start boundary");
+      assertEqual(isDateInVacationPeriod("2026-12-29", period), true, "inside range");
+      assertEqual(isDateInVacationPeriod("2027-01-31", period), true, "end boundary");
+      assertEqual(isDateInVacationPeriod("2026-12-25", period), false, "before range");
+      assertEqual(isDateInVacationPeriod("2027-02-01", period), false, "after range");
+      assertEqual(isDateInVacationPeriod("2026-12-29", null), false, "null period");
+    }
+  },
+  {
+    name: "validateApprenticeDayCLT: 4h ok, 5h break Art. 71, 8h theory Art. 432, >6h/8h30 danger, interjornada",
+    fn: () => {
+      const settingsComplete = { ...DEFAULT_SETTINGS, fundamentalComplete: true };
+      const settingsIncomplete = { ...DEFAULT_SETTINGS, fundamentalComplete: false };
+
+      // 4h00 (08:00-12:00) -> ok (0 min break required)
+      const day4h = { date: "2026-12-28", punches: ["08:00", "12:00"], dayType: "pratica" };
+      const stats4h = calculateDayStats(day4h, settingsComplete);
+      const clt4h = validateApprenticeDayCLT(day4h, stats4h, settingsComplete);
+      assertEqual(clt4h.level, "ok", "4h00 level");
+      assertEqual(clt4h.breakRequiredMinutes, 0, "4h00 breakRequiredMinutes");
+
+      // 5h00 (08:00-13:00) without break -> warning (Art. 71 requires 15 min)
+      const day5hNoBreak = { date: "2026-12-28", punches: ["08:00", "13:00"], dayType: "pratica" };
+      const stats5hNoBreak = calculateDayStats(day5hNoBreak, settingsComplete);
+      const clt5hNoBreak = validateApprenticeDayCLT(day5hNoBreak, stats5hNoBreak, settingsComplete);
+      assertEqual(clt5hNoBreak.level, "warning", "5h00 no break level");
+      assertEqual(clt5hNoBreak.breakRequiredMinutes, 15, "5h00 breakRequiredMinutes");
+
+      // 5h00 with 20 min break -> ok
+      const day5hWithBreak = {
+        date: "2026-12-28",
+        punches: ["08:00", "12:00", "12:20", "13:20"],
+        dayType: "pratica"
+      };
+      const stats5hWithBreak = calculateDayStats(day5hWithBreak, settingsComplete);
+      const clt5hWithBreak = validateApprenticeDayCLT(day5hWithBreak, stats5hWithBreak, settingsComplete);
+      assertEqual(clt5hWithBreak.level, "ok", "5h00 with 20 min break level");
+
+      // 8h00 (08:00-12:00, 13:00-17:00) with fundamentalComplete: true and includesTheory: true -> ok
+      const day8hOk = {
+        date: "2026-12-29",
+        punches: ["08:00", "12:00", "13:00", "17:00"],
+        dayType: "pratica",
+        includesTheory: true
+      };
+      const stats8hOk = calculateDayStats(day8hOk, settingsComplete);
+      const clt8hOk = validateApprenticeDayCLT(day8hOk, stats8hOk, settingsComplete);
+      assertEqual(clt8hOk.level, "ok", "8h00 with theory level");
+
+      // 8h00 with includesTheory: false -> warning (Art. 432, §1º)
+      const day8hNoTheory = {
+        date: "2026-12-29",
+        punches: ["08:00", "12:00", "13:00", "17:00"],
+        dayType: "pratica",
+        includesTheory: false
+      };
+      const stats8hNoTheory = calculateDayStats(day8hNoTheory, settingsComplete);
+      const clt8hNoTheory = validateApprenticeDayCLT(day8hNoTheory, stats8hNoTheory, settingsComplete);
+      assertEqual(clt8hNoTheory.level, "warning", "8h00 without theory level");
+      assert(
+        clt8hNoTheory.reasons.some((r) => r.includes("Art. 432, §1º")),
+        "8h00 without theory mentions Art. 432, §1º"
+      );
+
+      // 8h00 with fundamentalComplete: false -> danger (Acima do Limite Legal)
+      const clt8hIncomplete = validateApprenticeDayCLT(day8hOk, stats8hOk, settingsIncomplete);
+      assertEqual(clt8hIncomplete.level, "danger", "8h00 fundamentalComplete false level");
+      assertEqual(clt8hIncomplete.label, "Acima do Limite Legal", "8h00 fundamentalComplete false label");
+
+      // 8h30 -> danger (Acima do Limite Legal)
+      const day8h30 = {
+        date: "2026-12-29",
+        punches: ["08:00", "12:00", "13:00", "17:30"],
+        dayType: "pratica",
+        includesTheory: true
+      };
+      const stats8h30 = calculateDayStats(day8h30, settingsComplete);
+      const clt8h30 = validateApprenticeDayCLT(day8h30, stats8h30, settingsComplete);
+      assertEqual(clt8h30.level, "danger", "8h30 level");
+      assertEqual(clt8h30.label, "Acima do Limite Legal", "8h30 label");
+
+      // Interjornada < 11h (prevDay ended 22:00, currDay started 08:00) -> warning
+      const prevDay = { date: "2026-12-28", punches: ["18:00", "22:00"] };
+      const currDay = { date: "2026-12-29", punches: ["08:00", "12:00"], dayType: "pratica" };
+      const currStats = calculateDayStats(currDay, settingsComplete);
+      const cltInter = validateApprenticeDayCLT(currDay, currStats, settingsComplete, prevDay);
+      assertEqual(cltInter.level, "warning", "interjornada < 11h level");
+      assertEqual(cltInter.interjornadaOk, false, "interjornadaOk false");
+    }
+  },
+  {
+    name: "setWeekConfig / getWeekConfig and updated exportToCSV columns",
+    fn: () => {
+      let state = createFreshState();
+      state.settings.regime = "apprentice";
+      // Default for vacation week 2026-W53 (2026-12-29 is in 2026-12-26..2027-01-31)
+      const defaultVacationCfg = getWeekConfig(state, "2026-W53", "2026-12-29");
+      assertEqual(defaultVacationCfg.preset, "ferias", "auto-detects ferias in vacation period");
+
+      // Custom setWeekConfig
+      state = setWeekConfig(state, "2026-W53", {
+        preset: "personalizado",
+        weekdayTargets: { 0: 0, 1: 300, 2: 300, 3: 300, 4: 60, 5: 0, 6: 0 },
+        weeklyTargetMinutes: 960
+      });
+      const savedCfg = getWeekConfig(state, "2026-W53", "2026-12-29");
+      assertEqual(savedCfg.preset, "personalizado", "persisted preset");
+      assertEqual(savedCfg.weekdayTargets[1], 300, "persisted Monday target");
+
+      state = upsertDay(state, "2026-12-29", {
+        punches: ["08:00", "12:00", "13:00", "17:00"],
+        dayType: "pratica",
+        includesTheory: true,
+        note: "Férias"
+      });
+      const csv = exportToCSV(state);
+      const lines = csv.replace(/^\uFEFF/, "").split("\r\n");
+      assertEqual(
+        lines[0],
+        "Data;Dia;Status;Tipo de Dia;Batidas;Intervalo;Trabalhado;Meta;Saldo;Meta Semanal;Status CLT;Observacao",
+        "updated CSV header"
+      );
+      assert(lines[1].includes("pratica"), "CSV row includes Tipo de Dia");
+      assert(lines[1].includes("16:00"), "CSV row includes Meta Semanal (16:00)");
+      assert(lines[1].includes("OK (CLT)"), "CSV row includes Status CLT");
     }
   }
 ];

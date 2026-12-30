@@ -2,14 +2,17 @@ import {
   calculateAggregateStats,
   calculateDayStats,
   formatDuration,
+  getISOWeekKey,
   getMonthDates,
   getNextPunchLabel,
   getTodayDateStr,
+  getWeekPresetDefaults,
   getWeekdayNamePT,
   minutesToTime,
   parsePunchesFromText,
   parseTimeToMinutes,
-  sortPunches
+  sortPunches,
+  validateApprenticeDayCLT
 } from "./timeMath.js";
 import {
   DEFAULT_SETTINGS,
@@ -17,10 +20,12 @@ import {
   exportToCSV,
   exportToJSON,
   generateDemoData,
+  getWeekConfig,
   importFromJSON,
   loadState,
   removePunch,
   saveState,
+  setWeekConfig,
   updatePunch,
   upsertDay
 } from "./storage.js";
@@ -56,6 +61,26 @@ const STATUS_LABELS = {
   feriado: "Feriado",
   atestado: "Atestado"
 };
+
+const DAY_TYPE_LABELS = {
+  pratica: "Prática",
+  teoria: "Teoria",
+  teoria_pratica: "Teoria + Prática"
+};
+
+function getPrevDateStr(dateStr) {
+  const [y, m, d] = dateStr.split("-").map(Number);
+  const dt = new Date(y, m - 1, d - 1);
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(
+    dt.getDate()
+  ).padStart(2, "0")}`;
+}
+
+function getCltBadgeIcon(level) {
+  if (level === "danger") return "🔴";
+  if (level === "warning") return "🟡";
+  return "🟢";
+}
 
 let appState = loadState();
 let viewYear = new Date().getFullYear();
@@ -166,24 +191,52 @@ function renderKPIs() {
     note: ""
   };
 
-  const todayStats = calculateDayStats(todayRecord, appState.settings, nowMinutes);
+  const todayWeekKey = getISOWeekKey(todayStr);
+  const todayWeekConfig = todayWeekKey ? getWeekConfig(appState, todayWeekKey, todayStr) : null;
+  const todayStats = calculateDayStats(todayRecord, appState.settings, nowMinutes, todayWeekConfig);
   const agg = calculateAggregateStats(appState.days, appState.settings, {
     year: viewYear,
     month: viewMonth,
     todayStr,
-    nowMinutes
+    nowMinutes,
+    weeklyConfigs: appState.weeklyConfigs
   });
 
-  // 1. Banco de Horas Total
-  const totalEl = $("kpi-total-balance");
-  totalEl.textContent = formatDuration(agg.totalBalanceMinutes, { signed: true });
-  applyBalanceClass(totalEl, agg.totalBalanceMinutes);
+  const isApprentice = appState.settings.regime === "apprentice";
 
-  const initialBal = appState.settings.initialBalanceMinutes || 0;
-  $("kpi-total-sub").textContent =
-    initialBal !== 0
-      ? `Inclui saldo inicial: ${formatDuration(initialBal, { signed: true })}`
-      : "Total geral acumulado";
+  // 1. Banco de Horas Total / Saldo da Meta Semanal
+  const totalEl = $("kpi-total-balance");
+  const totalLabelEl = $("kpi-total-label");
+  const totalBadgeEl = $("kpi-total-badge");
+  const totalSubEl = $("kpi-total-sub");
+
+  if (isApprentice) {
+    const weeklyBal = agg.weekWorkedMinutes - agg.weekTargetMinutes;
+    totalLabelEl.textContent = "Saldo da Meta Semanal";
+    totalBadgeEl.textContent = "Meta Semanal";
+    totalEl.textContent = formatDuration(weeklyBal, { signed: true });
+    applyBalanceClass(totalEl, weeklyBal);
+
+    const metaText = `Meta: ${formatDuration(agg.weekTargetMinutes, { compact: true })}`;
+    if (appState.settings.showApprenticeTotalBalance) {
+      totalSubEl.textContent = `${metaText} · Histórico: ${formatDuration(agg.totalBalanceMinutes, { signed: true })} (CLT veda banco formal)`;
+    } else {
+      totalSubEl.textContent = metaText;
+    }
+  } else {
+    totalLabelEl.textContent = "Saldo Banco de Horas";
+    totalBadgeEl.textContent = "Acumulado";
+    totalEl.textContent = formatDuration(agg.totalBalanceMinutes, { signed: true });
+    applyBalanceClass(totalEl, agg.totalBalanceMinutes);
+
+    const initialBal = appState.settings.initialBalanceMinutes || 0;
+    totalSubEl.textContent =
+      initialBal !== 0
+        ? `Inclui saldo inicial: ${formatDuration(initialBal, { signed: true })}`
+        : "Total geral acumulado";
+  }
+
+  renderWeeklyProgressCard(agg, todayStr, todayWeekKey, todayWeekConfig);
 
   // 2. Horas Hoje
   $("kpi-today-worked").textContent = formatDuration(todayStats.workedMinutes, { compact: true });
@@ -212,6 +265,45 @@ function renderKPIs() {
   $("kpi-month-balance").textContent = `Saldo do mês: ${formatDuration(agg.monthBalanceMinutes, { signed: true })}`;
 }
 
+function renderWeeklyProgressCard(agg, todayStr, weekKey, weekConfig) {
+  const card = $("apprentice-weekly-card");
+  if (!card) return;
+  const isApprentice = appState.settings.regime === "apprentice";
+  card.classList.toggle("hidden", !isApprentice);
+  if (!isApprentice) return;
+
+  $("weekly-iso-label").textContent = weekKey || "Semana Atual";
+  $("weekly-completed-badge").classList.toggle("hidden", !agg.weekCompleted);
+
+  const workedText = formatDuration(agg.weekWorkedMinutes, { compact: true });
+  const targetText = formatDuration(agg.weekTargetMinutes, { compact: true });
+  const remText = agg.weekCompleted
+    ? "Meta concluída!"
+    : `Faltam: ${formatDuration(agg.weekRemainingMinutes, { compact: true })}`;
+  $("weekly-progress-text").textContent = `${workedText} / ${targetText} cumpridas na semana · ${remText}`;
+
+  const pct =
+    agg.weekTargetMinutes > 0
+      ? Math.min(100, Math.round((agg.weekWorkedMinutes / agg.weekTargetMinutes) * 100))
+      : 100;
+  $("weekly-progress-fill").style.width = `${pct}%`;
+
+  const activePreset = weekConfig?.preset || "letivo";
+  document.querySelectorAll(".weekly-preset-group .preset-btn").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.weekPreset === activePreset);
+  });
+
+  const customEditor = $("weekly-custom-editor");
+  const showCustom = activePreset === "personalizado";
+  customEditor.classList.toggle("hidden", !showCustom);
+  if (showCustom && weekConfig?.weekdayTargets) {
+    document.querySelectorAll(".wk-wd-input").forEach((inp) => {
+      const day = Number(inp.dataset.day);
+      inp.value = formatDuration(weekConfig.weekdayTargets[day] ?? 0);
+    });
+  }
+}
+
 function renderHeroToday() {
   const todayStr = getTodayDateStr();
   const nowMinutes = getNowMinutes();
@@ -222,7 +314,33 @@ function renderHeroToday() {
     note: ""
   };
   const punches = Array.isArray(todayRecord.punches) ? todayRecord.punches : [];
-  const stats = calculateDayStats(todayRecord, appState.settings, nowMinutes);
+  const todayWeekKey = getISOWeekKey(todayStr);
+  const todayWeekConfig = todayWeekKey ? getWeekConfig(appState, todayWeekKey, todayStr) : null;
+  const stats = calculateDayStats(todayRecord, appState.settings, nowMinutes, todayWeekConfig);
+
+  // CLT Validation Badge (Apprentice mode)
+  const cltBadge = $("today-clt-badge");
+  const cltReasonsEl = $("today-clt-reasons");
+  if (appState.settings.regime === "apprentice") {
+    const prevRecord = appState.days[getPrevDateStr(todayStr)] || null;
+    const clt = validateApprenticeDayCLT(todayRecord, stats, appState.settings, prevRecord);
+    cltBadge.className = `clt-badge clt-${clt.level}`;
+    cltBadge.textContent = `${getCltBadgeIcon(clt.level)} ${clt.label}`;
+    cltReasonsEl.innerHTML = "";
+    if (clt.reasons.length > 0) {
+      clt.reasons.forEach((reason) => {
+        const li = document.createElement("li");
+        li.textContent = reason;
+        cltReasonsEl.appendChild(li);
+      });
+      cltReasonsEl.classList.remove("hidden");
+    } else {
+      cltReasonsEl.classList.add("hidden");
+    }
+  } else {
+    cltBadge.classList.add("hidden");
+    cltReasonsEl.classList.add("hidden");
+  }
 
   // Status Badge
   const statusBadge = $("today-status-badge");
@@ -445,7 +563,9 @@ function renderEspelho() {
     };
     const punches = Array.isArray(rec.punches) ? rec.punches : [];
     const dayNow = dateStr === todayStr ? nowMinutes : null;
-    const stats = calculateDayStats(rec, appState.settings, dayNow);
+    const dayWeekKey = getISOWeekKey(dateStr);
+    const dayWeekConfig = dayWeekKey ? getWeekConfig(appState, dayWeekKey, dateStr) : null;
+    const stats = calculateDayStats(rec, appState.settings, dayNow, dayWeekConfig);
     const hasPending = punches.length % 2 === 1;
 
     // Apply filter
@@ -498,6 +618,24 @@ function renderEspelho() {
       statusSpan.textContent = STATUS_LABELS[rec.status] || rec.status;
     }
     tdStatus.appendChild(statusSpan);
+
+    if (appState.settings.regime === "apprentice" && (punches.length > 0 || stats.workedMinutes > 0)) {
+      const prevRec = appState.days[getPrevDateStr(dateStr)] || null;
+      const clt = validateApprenticeDayCLT(rec, stats, appState.settings, prevRec);
+      const cltSpan = document.createElement("span");
+      cltSpan.className = `clt-badge clt-${clt.level}`;
+      cltSpan.style.marginLeft = "6px";
+      cltSpan.textContent = `${getCltBadgeIcon(clt.level)} ${clt.level === "ok" ? "OK" : clt.level === "warning" ? "Atenção" : "Limite"}`;
+      if (clt.reasons.length > 0) {
+        cltSpan.title = clt.reasons.join(" | ");
+      }
+      tdStatus.appendChild(cltSpan);
+
+      const typeSpan = document.createElement("span");
+      typeSpan.className = "day-type-badge";
+      typeSpan.textContent = DAY_TYPE_LABELS[rec.dayType || "pratica"] || "Prática";
+      tdStatus.appendChild(typeSpan);
+    }
 
     // 3. Batidas & Timeline
     const tdPunches = document.createElement("td");
@@ -630,6 +768,9 @@ function loadDayIntoEditModal(dateStr) {
   $("edit-day-date").value = dateStr;
   $("edit-day-status").value = rec.status || "normal";
   $("edit-day-note").value = rec.note || "";
+  $("edit-day-type").value = rec.dayType || "pratica";
+  $("edit-includes-theory").checked = Boolean(rec.includesTheory);
+  $("edit-apprentice-fields").classList.toggle("hidden", appState.settings.regime !== "apprentice");
   $("edit-day-paste-quick").value = "";
   $("edit-add-punch-input").value = getCurrentHHMM();
   editModalDraftPunches = sortPunches(rec.punches || []);
@@ -756,6 +897,14 @@ function openPasteModal(dateStr = getTodayDateStr()) {
 /* --- Modal 3: Configurações --- */
 function openSettingsModal() {
   const s = appState.settings;
+  $("set-regime").value = s.regime || "standard";
+  $("apprentice-settings-section").classList.toggle("hidden", (s.regime || "standard") !== "apprentice");
+  $("set-weekly-target").value = formatDuration(s.weeklyTargetMinutes ?? 960);
+  $("set-fundamental-complete").checked = s.fundamentalComplete !== false;
+  $("set-vacation-start").value = s.vacationPeriod?.start || "2026-12-26";
+  $("set-vacation-end").value = s.vacationPeriod?.end || "2027-01-31";
+  $("set-show-apprentice-total").checked = Boolean(s.showApprenticeTotalBalance);
+
   $("set-daily-target").value = formatDuration(s.dailyTargetMinutes);
   $("set-lunch-target").value = String(s.lunchTargetMinutes ?? 60);
 
@@ -948,11 +1097,15 @@ function initEvents() {
     }
     const status = $("edit-day-status").value;
     const note = $("edit-day-note").value.trim();
+    const dayType = $("edit-day-type").value;
+    const includesTheory = $("edit-includes-theory").checked;
 
     appState = upsertDay(appState, dateStr, {
       punches: sortPunches(editModalDraftPunches),
       status,
-      note
+      note,
+      dayType,
+      includesTheory
     });
     closeModal("modal-edit-day");
     renderAll();
@@ -1033,10 +1186,25 @@ function initEvents() {
       return;
     }
 
+    const regime = $("set-regime").value === "apprentice" ? "apprentice" : "standard";
+    const weeklyTargetMins = parseTimeToMinutes($("set-weekly-target").value);
+    if (regime === "apprentice" && weeklyTargetMins === null) {
+      showToast("Meta semanal inválida. Use HH:MM (ex: 16:00).", "error");
+      return;
+    }
+
     appState = {
       ...appState,
       settings: {
         ...appState.settings,
+        regime,
+        weeklyTargetMinutes: weeklyTargetMins ?? appState.settings.weeklyTargetMinutes,
+        fundamentalComplete: $("set-fundamental-complete").checked,
+        vacationPeriod: {
+          start: $("set-vacation-start").value || "2026-12-26",
+          end: $("set-vacation-end").value || "2027-01-31"
+        },
+        showApprenticeTotalBalance: $("set-show-apprentice-total").checked,
         dailyTargetMinutes: dailyMins,
         lunchTargetMinutes: Math.round(lunchMins),
         weekdayTargets,
@@ -1049,6 +1217,62 @@ function initEvents() {
     closeModal("modal-settings");
     renderAll();
     showToast("Configurações salvas!");
+  });
+
+  // Resumo Legal Rápido (?)
+  $("btn-open-legal").addEventListener("click", () => openModal("modal-legal"));
+
+  // Regime toggle inside Settings
+  $("set-regime").addEventListener("change", (e) => {
+    $("apprentice-settings-section").classList.toggle("hidden", e.target.value !== "apprentice");
+  });
+
+  // Weekly Preset Switcher (Apprentice)
+  document.querySelectorAll(".weekly-preset-group .preset-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const preset = btn.dataset.weekPreset;
+      const todayStr = getTodayDateStr();
+      const weekKey = getISOWeekKey(todayStr);
+      if (!weekKey) return;
+
+      const weeklyTarget = appState.settings.weeklyTargetMinutes ?? 960;
+      const defaults = getWeekPresetDefaults(preset, weeklyTarget);
+      appState = setWeekConfig(appState, weekKey, {
+        preset,
+        weekdayTargets: defaults,
+        weeklyTargetMinutes: weeklyTarget
+      });
+      renderAll();
+      if (preset !== "personalizado") {
+        showToast(`Modelo da semana ${weekKey} atualizado!`);
+      }
+    });
+  });
+
+  $("btn-save-week-custom").addEventListener("click", () => {
+    const todayStr = getTodayDateStr();
+    const weekKey = getISOWeekKey(todayStr);
+    if (!weekKey) return;
+
+    const customTargets = { 0: 0, 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0 };
+    for (const inp of document.querySelectorAll(".wk-wd-input")) {
+      const day = Number(inp.dataset.day);
+      const mins = parseTimeToMinutes(inp.value);
+      if (mins === null) {
+        showToast("Horário inválido na semana personalizada. Use HH:MM.", "error");
+        return;
+      }
+      customTargets[day] = mins;
+    }
+
+    const totalWeekTarget = Object.values(customTargets).reduce((acc, v) => acc + v, 0);
+    appState = setWeekConfig(appState, weekKey, {
+      preset: "personalizado",
+      weekdayTargets: customTargets,
+      weeklyTargetMinutes: totalWeekTarget
+    });
+    renderAll();
+    showToast(`Metas da semana ${weekKey} salvas!`);
   });
 
   // Backup JSON

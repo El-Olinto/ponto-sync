@@ -6,15 +6,21 @@
 import {
   calculateDayStats,
   formatDuration,
+  getISOWeekKey,
   getTodayDateStr,
+  getWeekPresetDefaults,
   getWeekdayNamePT,
+  isDateInVacationPeriod,
   minutesToTime,
   parseTimeToMinutes,
-  sortPunches
+  sortPunches,
+  validateApprenticeDayCLT
 } from "./timeMath.js";
 
 const STORAGE_KEY = "pontosync_v1";
 const VALID_STATUSES = new Set(["normal", "folga", "feriado", "atestado"]);
+const VALID_DAY_TYPES = new Set(["pratica", "teoria", "teoria_pratica"]);
+const VALID_PRESETS = new Set(["letivo", "ferias", "personalizado"]);
 
 /**
  * Default application settings.
@@ -24,7 +30,12 @@ const VALID_STATUSES = new Set(["normal", "folga", "feriado", "atestado"]);
  *   cltToleranceMinutes: number,
  *   lunchTargetMinutes: number,
  *   initialBalanceMinutes: number,
- *   theme: "dark"|"light"
+ *   theme: "dark"|"light",
+ *   regime: "standard"|"apprentice",
+ *   fundamentalComplete: boolean,
+ *   weeklyTargetMinutes: number,
+ *   vacationPeriod: { start: string, end: string },
+ *   showApprenticeTotalBalance: boolean
  * }}
  */
 export const DEFAULT_SETTINGS = {
@@ -33,22 +44,34 @@ export const DEFAULT_SETTINGS = {
   cltToleranceMinutes: 10,
   lunchTargetMinutes: 60,
   initialBalanceMinutes: 0,
-  theme: "dark"
+  theme: "dark",
+  regime: "standard",
+  fundamentalComplete: true,
+  weeklyTargetMinutes: 960,
+  vacationPeriod: { start: "2026-12-26", end: "2027-01-31" },
+  showApprenticeTotalBalance: false
 };
 
 /**
  * Creates a fresh default state object.
  *
- * @returns {{ version: 1, settings: typeof DEFAULT_SETTINGS, days: Record<string, Object> }}
+ * @returns {{
+ *   version: 1,
+ *   settings: typeof DEFAULT_SETTINGS,
+ *   days: Record<string, Object>,
+ *   weeklyConfigs: Record<string, Object>
+ * }}
  */
 function createDefaultState() {
   return {
     version: 1,
     settings: {
       ...DEFAULT_SETTINGS,
-      weekdayTargets: { ...DEFAULT_SETTINGS.weekdayTargets }
+      weekdayTargets: { ...DEFAULT_SETTINGS.weekdayTargets },
+      vacationPeriod: { ...DEFAULT_SETTINGS.vacationPeriod }
     },
-    days: {}
+    days: {},
+    weeklyConfigs: {}
   };
 }
 
@@ -72,6 +95,19 @@ function normalizeSettings(rawSettings) {
     }
   }
 
+  const rawVacation =
+    src.vacationPeriod && typeof src.vacationPeriod === "object"
+      ? src.vacationPeriod
+      : {};
+  const vacationStart =
+    typeof rawVacation.start === "string" && /^\d{4}-\d{2}-\d{2}$/.test(rawVacation.start)
+      ? rawVacation.start
+      : DEFAULT_SETTINGS.vacationPeriod.start;
+  const vacationEnd =
+    typeof rawVacation.end === "string" && /^\d{4}-\d{2}-\d{2}$/.test(rawVacation.end)
+      ? rawVacation.end
+      : DEFAULT_SETTINGS.vacationPeriod.end;
+
   return {
     dailyTargetMinutes:
       Number.isFinite(src.dailyTargetMinutes) && src.dailyTargetMinutes >= 0
@@ -89,7 +125,21 @@ function normalizeSettings(rawSettings) {
     initialBalanceMinutes: Number.isFinite(src.initialBalanceMinutes)
       ? Math.round(src.initialBalanceMinutes)
       : DEFAULT_SETTINGS.initialBalanceMinutes,
-    theme: src.theme === "light" ? "light" : "dark"
+    theme: src.theme === "light" ? "light" : "dark",
+    regime: src.regime === "apprentice" ? "apprentice" : "standard",
+    fundamentalComplete:
+      typeof src.fundamentalComplete === "boolean"
+        ? src.fundamentalComplete
+        : DEFAULT_SETTINGS.fundamentalComplete,
+    weeklyTargetMinutes:
+      Number.isFinite(src.weeklyTargetMinutes) && src.weeklyTargetMinutes >= 0
+        ? Math.round(src.weeklyTargetMinutes)
+        : DEFAULT_SETTINGS.weeklyTargetMinutes,
+    vacationPeriod: { start: vacationStart, end: vacationEnd },
+    showApprenticeTotalBalance:
+      typeof src.showApprenticeTotalBalance === "boolean"
+        ? src.showApprenticeTotalBalance
+        : DEFAULT_SETTINGS.showApprenticeTotalBalance
   };
 }
 
@@ -98,19 +148,86 @@ function normalizeSettings(rawSettings) {
  *
  * @param {string} dateStr - Date key `"YYYY-MM-DD"`.
  * @param {Object} rawDay - Raw day record.
- * @returns {{ date: string, punches: string[], status: string, note: string }}
+ * @returns {{
+ *   date: string,
+ *   punches: string[],
+ *   status: string,
+ *   note: string,
+ *   dayType: "pratica"|"teoria"|"teoria_pratica",
+ *   includesTheory: boolean
+ * }}
  */
 function normalizeDayRecord(dateStr, rawDay) {
   const src = rawDay && typeof rawDay === "object" ? rawDay : {};
   const status = VALID_STATUSES.has(src.status) ? src.status : "normal";
   const punches = sortPunches(src.punches);
   const note = typeof src.note === "string" ? src.note : "";
+  const dayType = VALID_DAY_TYPES.has(src.dayType) ? src.dayType : "pratica";
+  const includesTheory =
+    dayType !== "pratica" ? true : Boolean(src.includesTheory);
+
   return {
     date: dateStr,
     punches,
     status,
-    note
+    note,
+    dayType,
+    includesTheory
   };
+}
+
+/**
+ * Normalizes a weekly config object.
+ *
+ * @param {Object} rawConfig - Raw week config.
+ * @param {number} [fallbackWeeklyTarget=960] - Fallback weekly target in minutes.
+ * @returns {{ preset: string, weekdayTargets: Record<number, number>, weeklyTargetMinutes: number }}
+ */
+function normalizeWeekConfig(rawConfig, fallbackWeeklyTarget = 960) {
+  const src = rawConfig && typeof rawConfig === "object" ? rawConfig : {};
+  const preset = VALID_PRESETS.has(src.preset) ? src.preset : "letivo";
+  const weeklyTargetMinutes =
+    Number.isFinite(src.weeklyTargetMinutes) && src.weeklyTargetMinutes >= 0
+      ? Math.round(src.weeklyTargetMinutes)
+      : fallbackWeeklyTarget;
+
+  const defaults = getWeekPresetDefaults(preset, weeklyTargetMinutes);
+  const rawTargets =
+    src.weekdayTargets && typeof src.weekdayTargets === "object"
+      ? src.weekdayTargets
+      : {};
+  const weekdayTargets = { ...defaults.weekdayTargets };
+
+  for (let day = 0; day <= 6; day += 1) {
+    if (Number.isFinite(rawTargets[day]) && rawTargets[day] >= 0) {
+      weekdayTargets[day] = Math.round(rawTargets[day]);
+    }
+  }
+
+  return {
+    preset,
+    weekdayTargets,
+    weeklyTargetMinutes
+  };
+}
+
+/**
+ * Normalizes a `weeklyConfigs` map.
+ *
+ * @param {Object} rawWeeklyConfigs - Raw `weeklyConfigs` map.
+ * @param {number} [fallbackWeeklyTarget=960] - Fallback weekly target in minutes.
+ * @returns {Record<string, Object>} Normalized `weeklyConfigs` map.
+ */
+function normalizeWeeklyConfigs(rawWeeklyConfigs, fallbackWeeklyTarget = 960) {
+  const result = {};
+  if (!rawWeeklyConfigs || typeof rawWeeklyConfigs !== "object") return result;
+
+  for (const [weekKey, cfg] of Object.entries(rawWeeklyConfigs)) {
+    if (/^\d{4}-W\d{2}$/.test(weekKey)) {
+      result[weekKey] = normalizeWeekConfig(cfg, fallbackWeeklyTarget);
+    }
+  }
+  return result;
 }
 
 /**
@@ -143,11 +260,16 @@ export function loadState() {
         }
       }
     }
+    const weeklyConfigs = normalizeWeeklyConfigs(
+      parsed.weeklyConfigs,
+      settings.weeklyTargetMinutes
+    );
 
     return {
       version: 1,
       settings,
-      days
+      days,
+      weeklyConfigs
     };
   } catch {
     return createDefaultState();
@@ -273,6 +395,50 @@ export function updatePunch(state, dateStr, index, newTimeStr) {
 }
 
 /**
+ * Returns the week configuration for `weekKey`, falling back to preset defaults
+ * (automatically selecting `"ferias"` if `dateStrForDefault` is in `settings.vacationPeriod`).
+ *
+ * @param {Object} state - Application state.
+ * @param {string} weekKey - ISO week key `"YYYY-Www"`.
+ * @param {string} [dateStrForDefault] - Optional `"YYYY-MM-DD"` date to detect vacation period.
+ * @returns {{ preset: string, weekdayTargets: Record<number, number>, weeklyTargetMinutes: number }}
+ */
+export function getWeekConfig(state, weekKey, dateStrForDefault) {
+  const existing = state?.weeklyConfigs?.[weekKey];
+  if (existing) {
+    return existing;
+  }
+  const settings = state?.settings || DEFAULT_SETTINGS;
+  const inVacation =
+    dateStrForDefault && isDateInVacationPeriod(dateStrForDefault, settings.vacationPeriod);
+  const preset = inVacation ? "ferias" : "letivo";
+  return getWeekPresetDefaults(preset, settings.weeklyTargetMinutes ?? 960);
+}
+
+/**
+ * Sets and persists the week configuration for a given ISO week key.
+ *
+ * @param {Object} state - Current application state.
+ * @param {string} weekKey - ISO week key `"YYYY-Www"`.
+ * @param {Object} config - Week configuration (`preset`, `weekdayTargets`, `weeklyTargetMinutes`).
+ * @returns {Object} Updated application state.
+ */
+export function setWeekConfig(state, weekKey, config) {
+  if (!/^\d{4}-W\d{2}$/.test(weekKey)) return state;
+  const fallbackTarget = state?.settings?.weeklyTargetMinutes ?? 960;
+  const normalized = normalizeWeekConfig(config, fallbackTarget);
+  const nextState = {
+    ...state,
+    weeklyConfigs: {
+      ...(state.weeklyConfigs || {}),
+      [weekKey]: normalized
+    }
+  };
+  saveState(nextState);
+  return nextState;
+}
+
+/**
  * Escapes a CSV field for semicolon-delimited Excel export.
  *
  * @param {string} value - Field value.
@@ -288,29 +454,45 @@ function escapeCsvCell(value) {
 
 /**
  * Generates a UTF-8 BOM + semicolon-separated CSV string formatted for Brazilian Excel.
- * Header: `Data;Dia;Status;Batidas;Trabalhado;Meta;Saldo;Observacao`
+ * Header: `Data;Dia;Status;Tipo de Dia;Batidas;Intervalo;Trabalhado;Meta;Saldo;Meta Semanal;Status CLT;Observacao`
  *
  * @param {Object} state - Application state.
  * @returns {string} CSV content with leading UTF-8 BOM (`\uFEFF`).
  */
 export function exportToCSV(state) {
-  const header = "Data;Dia;Status;Batidas;Trabalhado;Meta;Saldo;Observacao";
+  const header =
+    "Data;Dia;Status;Tipo de Dia;Batidas;Intervalo;Trabalhado;Meta;Saldo;Meta Semanal;Status CLT;Observacao";
   const days = state?.days || {};
   const settings = state?.settings || DEFAULT_SETTINGS;
 
   const sortedDates = Object.keys(days).sort();
   const rows = [header];
 
-  for (const dateStr of sortedDates) {
+  for (let i = 0; i < sortedDates.length; i += 1) {
+    const dateStr = sortedDates[i];
     const day = days[dateStr];
     if (!day) continue;
 
-    const stats = calculateDayStats({ ...day, date: dateStr }, settings, null);
+    const prevDateStr = i > 0 ? sortedDates[i - 1] : null;
+    const prevDay = prevDateStr ? days[prevDateStr] : null;
+    const weekKey = getISOWeekKey(dateStr);
+    const weekConfig = weekKey ? getWeekConfig(state, weekKey, dateStr) : null;
+
+    const stats = calculateDayStats({ ...day, date: dateStr }, settings, null, weekConfig);
     const weekday = getWeekdayNamePT(dateStr);
+    const dayType = day.dayType || "pratica";
     const punchesStr = Array.isArray(day.punches) ? day.punches.join(" | ") : "";
+    const lunchStr = formatDuration(stats.lunchMinutes);
     const workedStr = formatDuration(stats.workedMinutes);
     const targetStr = formatDuration(stats.targetMinutes);
     const balanceStr = formatDuration(stats.balanceMinutes, { signed: true });
+    const weekTargetStr = formatDuration(
+      weekConfig?.weeklyTargetMinutes ?? settings.weeklyTargetMinutes ?? 960
+    );
+    const cltStatus =
+      settings.regime === "apprentice"
+        ? validateApprenticeDayCLT(day, stats, settings, prevDay).label
+        : "-";
     const noteStr = escapeCsvCell(day.note || "");
 
     rows.push(
@@ -318,10 +500,14 @@ export function exportToCSV(state) {
         dateStr,
         weekday,
         stats.status,
+        dayType,
         escapeCsvCell(punchesStr),
+        lunchStr,
         workedStr,
         targetStr,
         balanceStr,
+        weekTargetStr,
+        escapeCsvCell(cltStatus),
         noteStr
       ].join(";")
     );
@@ -337,11 +523,13 @@ export function exportToCSV(state) {
  * @returns {string} Pretty-printed JSON backup string.
  */
 export function exportToJSON(state) {
+  const settings = normalizeSettings(state?.settings);
   return JSON.stringify(
     {
       version: 1,
-      settings: normalizeSettings(state?.settings),
-      days: state?.days || {}
+      settings,
+      days: state?.days || {},
+      weeklyConfigs: normalizeWeeklyConfigs(state?.weeklyConfigs, settings.weeklyTargetMinutes)
     },
     null,
     2
@@ -353,7 +541,12 @@ export function exportToJSON(state) {
  * Throws an `Error` if the JSON is malformed or does not match the expected schema.
  *
  * @param {string} jsonStr - JSON backup string.
- * @returns {{ version: 1, settings: typeof DEFAULT_SETTINGS, days: Record<string, Object> }}
+ * @returns {{
+ *   version: 1,
+ *   settings: typeof DEFAULT_SETTINGS,
+ *   days: Record<string, Object>,
+ *   weeklyConfigs: Record<string, Object>
+ * }}
  */
 export function importFromJSON(jsonStr) {
   if (typeof jsonStr !== "string" || jsonStr.trim() === "") {
@@ -379,10 +572,16 @@ export function importFromJSON(jsonStr) {
     days[dateStr] = normalizeDayRecord(dateStr, rawDay);
   }
 
+  const weeklyConfigs = normalizeWeeklyConfigs(
+    parsed.weeklyConfigs,
+    settings.weeklyTargetMinutes
+  );
+
   const nextState = {
     version: 1,
     settings,
-    days
+    days,
+    weeklyConfigs
   };
 
   saveState(nextState);
@@ -458,8 +657,10 @@ export function generateDemoData(todayStr = getTodayDateStr()) {
     version: 1,
     settings: {
       ...DEFAULT_SETTINGS,
-      weekdayTargets: { ...DEFAULT_SETTINGS.weekdayTargets }
+      weekdayTargets: { ...DEFAULT_SETTINGS.weekdayTargets },
+      vacationPeriod: { ...DEFAULT_SETTINGS.vacationPeriod }
     },
-    days
+    days,
+    weeklyConfigs: {}
   };
 }

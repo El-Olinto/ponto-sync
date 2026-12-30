@@ -200,6 +200,7 @@ function formatLocalDate(date) {
  * @param {number} [settings.cltToleranceMinutes=10] - Daily CLT Art. 58 §1º tolerance in minutes.
  * @param {number} [settings.lunchTargetMinutes=60] - Expected lunch duration in minutes.
  * @param {number|null} [nowMinutes=null] - Current time in minutes (0..1439) for live open-shift tracking.
+ * @param {Object|null} [weekConfig=null] - Optional ISO week configuration overriding `settings.weekdayTargets`.
  * @returns {{
  *   workedMinutes: number,
  *   completedMinutes: number,
@@ -214,7 +215,7 @@ function formatLocalDate(date) {
  *   status: string
  * }} Calculated day statistics.
  */
-export function calculateDayStats(dayRecord, settings = {}, nowMinutes = null) {
+export function calculateDayStats(dayRecord, settings = {}, nowMinutes = null, weekConfig = null) {
   const safeRecord = dayRecord || {};
   const status = safeRecord.status || "normal";
   const localDate = parseLocalDate(safeRecord.date);
@@ -227,6 +228,11 @@ export function calculateDayStats(dayRecord, settings = {}, nowMinutes = null) {
   let targetMinutes = defaultDaily;
   if (status === "folga" || status === "feriado" || status === "atestado") {
     targetMinutes = 0;
+  } else if (
+    weekConfig?.weekdayTargets &&
+    Number.isFinite(weekConfig.weekdayTargets[dayOfWeek])
+  ) {
+    targetMinutes = weekConfig.weekdayTargets[dayOfWeek];
   } else if (
     settings?.weekdayTargets &&
     Number.isFinite(settings.weekdayTargets[dayOfWeek])
@@ -320,6 +326,7 @@ export function calculateDayStats(dayRecord, settings = {}, nowMinutes = null) {
  * @param {number} [options.month] - Target month 1-12 (defaults to `todayStr`'s month).
  * @param {string} [options.todayStr] - Today's date `"YYYY-MM-DD"` (defaults to local today).
  * @param {number|null} [options.nowMinutes=null] - Current minutes for live today calculation.
+ * @param {Record<string, Object>} [options.weeklyConfigs] - Optional map of ISO week keys to week configs.
  * @returns {{
  *   totalBalanceMinutes: number,
  *   monthWorkedMinutes: number,
@@ -328,6 +335,9 @@ export function calculateDayStats(dayRecord, settings = {}, nowMinutes = null) {
  *   monthWorkedDays: number,
  *   weekWorkedMinutes: number,
  *   weekBalanceMinutes: number,
+ *   weekTargetMinutes: number,
+ *   weekRemainingMinutes: number,
+ *   weekCompleted: boolean,
  *   averageDailyMinutes: number
  * }} Aggregate statistics.
  */
@@ -338,6 +348,12 @@ export function calculateAggregateStats(daysMap, settings = {}, options = {}) {
   const year = Number.isInteger(options.year) ? options.year : todayDate.getFullYear();
   const month = Number.isInteger(options.month) ? options.month : todayDate.getMonth() + 1;
   const nowMinutes = options.nowMinutes ?? null;
+  const weeklyConfigs =
+    options.weeklyConfigs && typeof options.weeklyConfigs === "object"
+      ? options.weeklyConfigs
+      : settings?.weeklyConfigs && typeof settings.weeklyConfigs === "object"
+        ? settings.weeklyConfigs
+        : {};
 
   const monthPrefix = `${year}-${String(month).padStart(2, "0")}-`;
 
@@ -356,6 +372,7 @@ export function calculateAggregateStats(daysMap, settings = {}, options = {}) {
   );
   const weekStartStr = formatLocalDate(mondayDate);
   const weekEndStr = formatLocalDate(sundayDate);
+  const todayWeekKey = getISOWeekKey(todayStr);
 
   let totalBalanceMinutes = Number.isFinite(settings?.initialBalanceMinutes)
     ? settings.initialBalanceMinutes
@@ -377,7 +394,14 @@ export function calculateAggregateStats(daysMap, settings = {}, options = {}) {
     }
 
     const dayNow = dateStr === todayStr ? nowMinutes : null;
-    const stats = calculateDayStats({ ...record, date: record.date || dateStr }, settings, dayNow);
+    const dayWeekKey = getISOWeekKey(dateStr);
+    const dayWeekConfig = dayWeekKey ? weeklyConfigs[dayWeekKey] || null : null;
+    const stats = calculateDayStats(
+      { ...record, date: record.date || dateStr },
+      settings,
+      dayNow,
+      dayWeekConfig
+    );
 
     totalBalanceMinutes += stats.balanceMinutes;
 
@@ -396,6 +420,24 @@ export function calculateAggregateStats(daysMap, settings = {}, options = {}) {
     }
   }
 
+  let sumOfWeekTargets = 0;
+  const weekDates = getISOWeekDates(todayStr);
+  const todayWeekConfig = todayWeekKey ? weeklyConfigs[todayWeekKey] || null : null;
+  for (const wDate of weekDates) {
+    const rec = safeDays[wDate] || { date: wDate, punches: [], status: "normal" };
+    const wStats = calculateDayStats({ ...rec, date: wDate }, settings, null, todayWeekConfig);
+    sumOfWeekTargets += wStats.targetMinutes;
+  }
+
+  const weekTargetMinutes = Number.isFinite(todayWeekConfig?.weeklyTargetMinutes)
+    ? todayWeekConfig.weeklyTargetMinutes
+    : settings?.regime === "apprentice" && Number.isFinite(settings?.weeklyTargetMinutes)
+      ? settings.weeklyTargetMinutes
+      : sumOfWeekTargets;
+
+  const weekRemainingMinutes = Math.max(0, weekTargetMinutes - weekWorkedMinutes);
+  const weekCompleted = weekWorkedMinutes >= weekTargetMinutes;
+
   const averageDailyMinutes =
     monthWorkedDays > 0 ? Math.round(monthWorkedMinutes / monthWorkedDays) : 0;
 
@@ -407,6 +449,9 @@ export function calculateAggregateStats(daysMap, settings = {}, options = {}) {
     monthWorkedDays,
     weekWorkedMinutes,
     weekBalanceMinutes,
+    weekTargetMinutes,
+    weekRemainingMinutes,
+    weekCompleted,
     averageDailyMinutes
   };
 }
@@ -450,4 +495,192 @@ export function getWeekdayNamePT(dateStr) {
   const date = parseLocalDate(dateStr);
   if (!date) return "";
   return PT_WEEKDAYS_SHORT[date.getDay()];
+}
+
+
+/**
+ * Returns the ISO 8601 week key `"YYYY-Www"` (e.g., `"2026-W53"`) for a `"YYYY-MM-DD"` date.
+ * Returns `""` if `dateStr` is invalid.
+ *
+ * @param {string} dateStr - Date string in `"YYYY-MM-DD"` format.
+ * @returns {string} ISO week key `"YYYY-Www"`, or `""` if invalid.
+ */
+export function getISOWeekKey(dateStr) {
+  const local = parseLocalDate(dateStr);
+  if (!local) return "";
+
+  const utc = new Date(Date.UTC(local.getFullYear(), local.getMonth(), local.getDate()));
+  const dayNum = utc.getUTCDay() || 7;
+  utc.setUTCDate(utc.getUTCDate() + 4 - dayNum);
+  const isoYear = utc.getUTCFullYear();
+  const yearStart = new Date(Date.UTC(isoYear, 0, 1));
+  const weekNo = Math.ceil(((utc - yearStart) / 86400000 + 1) / 7);
+
+  return `${isoYear}-W${String(weekNo).padStart(2, "0")}`;
+}
+
+/**
+ * Returns an array of 7 `"YYYY-MM-DD"` strings from Monday to Sunday
+ * for the ISO week containing `dateStr`. Returns `[]` if `dateStr` is invalid.
+ *
+ * @param {string} dateStr - Date string in `"YYYY-MM-DD"` format.
+ * @returns {string[]} Array of 7 `"YYYY-MM-DD"` strings (Monday to Sunday).
+ */
+export function getISOWeekDates(dateStr) {
+  const local = parseLocalDate(dateStr);
+  if (!local) return [];
+
+  const dayOfWeek = local.getDay();
+  const diffToMonday = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
+  const monday = new Date(local.getFullYear(), local.getMonth(), local.getDate() + diffToMonday);
+
+  const dates = [];
+  for (let i = 0; i < 7; i += 1) {
+    dates.push(
+      formatLocalDate(new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + i))
+    );
+  }
+  return dates;
+}
+
+/**
+ * Returns default weekly target configuration for a given Jovem Aprendiz preset.
+ *
+ * @param {"letivo"|"ferias"|"personalizado"} preset - Preset identifier.
+ * @param {number} [weeklyTargetMinutes=960] - Weekly target in minutes.
+ * @returns {{ preset: string, weekdayTargets: Record<number, number>, weeklyTargetMinutes: number }}
+ */
+export function getWeekPresetDefaults(preset, weeklyTargetMinutes = 960) {
+  const safeTarget =
+    Number.isFinite(weeklyTargetMinutes) && weeklyTargetMinutes >= 0
+      ? Math.round(weeklyTargetMinutes)
+      : 960;
+
+  if (preset === "ferias") {
+    return {
+      preset: "ferias",
+      weekdayTargets: { 0: 0, 1: 0, 2: 480, 3: 480, 4: 0, 5: 0, 6: 0 },
+      weeklyTargetMinutes: safeTarget
+    };
+  }
+
+  if (preset === "personalizado") {
+    return {
+      preset: "personalizado",
+      weekdayTargets: { 0: 0, 1: 240, 2: 240, 3: 240, 4: 240, 5: 0, 6: 0 },
+      weeklyTargetMinutes: safeTarget
+    };
+  }
+
+  return {
+    preset: "letivo",
+    weekdayTargets: { 0: 0, 1: 240, 2: 240, 3: 240, 4: 240, 5: 0, 6: 0 },
+    weeklyTargetMinutes: safeTarget
+  };
+}
+
+/**
+ * Checks whether `dateStr` falls within `vacationPeriod.start` and `vacationPeriod.end` (inclusive).
+ *
+ * @param {string} dateStr - Date string in `"YYYY-MM-DD"` format.
+ * @param {{ start?: string, end?: string }|null|undefined} vacationPeriod - Vacation date range.
+ * @returns {boolean} `true` if `dateStr` is within the vacation period.
+ */
+export function isDateInVacationPeriod(dateStr, vacationPeriod) {
+  if (!parseLocalDate(dateStr) || !vacationPeriod || typeof vacationPeriod !== "object") {
+    return false;
+  }
+  const { start, end } = vacationPeriod;
+  if (!parseLocalDate(start) || !parseLocalDate(end)) {
+    return false;
+  }
+  return dateStr >= start && dateStr <= end;
+}
+
+/**
+ * Performs purely informative, real-time CLT validation for a Jovem Aprendiz day record.
+ * Never blocks punches or edits.
+ *
+ * @param {Object} dayRecord - Day record object.
+ * @param {Object} dayStats - Output from `calculateDayStats`.
+ * @param {Object} [settings={}] - User settings.
+ * @param {Object|null} [prevDayRecord=null] - Previous day record for interjornada (11h) check.
+ * @returns {{
+ *   level: "ok"|"warning"|"danger",
+ *   label: string,
+ *   reasons: string[],
+ *   breakRequiredMinutes: number,
+ *   breakActualMinutes: number,
+ *   interjornadaOk: boolean
+ * }} Informative CLT validation result.
+ */
+export function validateApprenticeDayCLT(dayRecord, dayStats, settings = {}, prevDayRecord = null) {
+  const worked = Number.isFinite(dayStats?.workedMinutes) ? dayStats.workedMinutes : 0;
+  const lunch = Number.isFinite(dayStats?.lunchMinutes) ? dayStats.lunchMinutes : 0;
+
+  let breakRequiredMinutes = 0;
+  if (worked > 240 && worked <= 360) {
+    breakRequiredMinutes = 15;
+  } else if (worked > 360) {
+    breakRequiredMinutes = 60;
+  }
+
+  let interjornadaOk = true;
+  if (
+    Array.isArray(prevDayRecord?.punches) &&
+    prevDayRecord.punches.length > 0 &&
+    Array.isArray(dayRecord?.punches) &&
+    dayRecord.punches.length > 0
+  ) {
+    const prevLast = parseTimeToMinutes(prevDayRecord.punches[prevDayRecord.punches.length - 1]);
+    const currFirst = parseTimeToMinutes(dayRecord.punches[0]);
+    if (prevLast !== null && currFirst !== null) {
+      const restMinutes = 1440 - prevLast + currFirst;
+      interjornadaOk = restMinutes >= 660;
+    }
+  }
+
+  const maxDaily = settings?.fundamentalComplete !== false ? 480 : 360;
+  let level = "ok";
+  let label = "OK (CLT)";
+  const reasons = [];
+
+  if (worked > maxDaily) {
+    level = "danger";
+    label = "Acima do Limite Legal";
+    reasons.push("Art. 432 — vedadas prorrogação (hora extra) e compensação de jornada para aprendiz.");
+  } else if (
+    worked > 360 &&
+    !dayRecord?.includesTheory &&
+    (dayRecord?.dayType || "pratica") === "pratica"
+  ) {
+    level = "warning";
+    label = "Atenção CLT";
+    reasons.push("Art. 432, §1º — jornada acima de 6h exige computar aprendizagem teórica.");
+  }
+
+  if (breakRequiredMinutes > 0 && lunch < breakRequiredMinutes && (dayRecord?.punches?.length || 0) >= 2) {
+    if (level === "ok") {
+      level = "warning";
+      label = "Atenção CLT";
+    }
+    reasons.push(`Art. 71 — intervalo abaixo do mínimo (${breakRequiredMinutes} min).`);
+  }
+
+  if (!interjornadaOk) {
+    if (level === "ok") {
+      level = "warning";
+      label = "Atenção CLT";
+    }
+    reasons.push("Art. 66 — descanso interjornada inferior a 11h.");
+  }
+
+  return {
+    level,
+    label,
+    reasons,
+    breakRequiredMinutes,
+    breakActualMinutes: lunch,
+    interjornadaOk
+  };
 }
